@@ -58,6 +58,46 @@ A plan is plain data, not Go closures. Temporal dispatches activities by registe
    }
    ```
 
+## The long pole
+
+[[/images/long-pole.svg|alt=The plan fetch ; (resize ⊗ caption) ; report with a duration on each node; the long pole is fetch, caption, report, 35 s, and resize is off it]]
+
+`Plan.CriticalPath` answers "how long does this plan take, and which nodes decide that?" Give it how long each node takes, and it returns the plan's **long pole** (its critical path): the chain of nodes, each requiring the one before it, that takes longest from start to end, and how long that is.
+
+```go
+p := plan.Plan{Nodes: []plan.Node{
+	{ID: "fetch", Activity: "Fetch"},
+	{ID: "resize", Activity: "Resize", Requires: []plan.NodeID{"fetch"}},
+	{ID: "caption", Activity: "Caption", Requires: []plan.NodeID{"fetch"}},
+	{ID: "report", Activity: "Report", Requires: []plan.NodeID{"resize", "caption"}},
+}}
+path, length, err := p.CriticalPath(map[plan.NodeID]time.Duration{
+	"fetch":   4 * time.Second,
+	"resize":  2 * time.Second,
+	"caption": 30 * time.Second,
+	"report":  time.Second,
+})
+fmt.Println(path, length, err)
+// Output: [fetch caption report] 35s <nil>
+```
+
+(`ExamplePlan_CriticalPath` runs this on every push.) It is a pure function: no Temporal, no clock, no I/O. It walks the layers `Layers` gives, once: a node ends its own duration after the last of the nodes it requires, all of which are in earlier layers, so each node is looked at once and each `Requires` edge once. Where the durations come from is the caller's business: measured times, medians of earlier runs (as [loom](https://github.com/heedle-ai/loom/wiki/How-It-Works#know-before-you-run) does), or each node's `Timeout`.
+
+- A node the durations don't name takes no time. A duration for a node the plan doesn't have is ignored.
+- Of two chains equally long, it follows the node whose ID sorts first, so the answer depends only on the graph and the durations, never on the order nodes or their `Requires` are listed in (`TestInv_CriticalPathIsAFunctionOfTheGraph`).
+- A plan that isn't valid, a negative duration, or durations too long to add up in a `time.Duration` are errors, never a wrong length (`TestInv_CriticalPathRefusesWhatItCantAdd`).
+
+Its laws, which sit beside [weft's](https://github.com/heedle-ai/weft/wiki/Laws) (`;` adds, `⊗` takes the longest):
+
+| Law | Statement | Test |
+|---|---|---|
+| Bounds | The long pole is at least the longest single node and at most all nodes together, and it is a real chain of the plan whose durations add up to its length | `TestLaw_CriticalPathIsBounded` (300 random compositions) |
+| Pipe | `long(a ; b) = long(a) + long(b)`: for nodes one after another, the sum of them all | `TestLaw_CriticalPathOfAPipeIsTheSum` (300 random compositions) |
+| Par | `long(a ⊗ b) = max(long(a), long(b))`: for nodes side by side, the longest of them | `TestLaw_CriticalPathOfAParIsTheLongest` (300 random compositions) |
+| Every chain | On small plans it equals the longest of every chain, each one walked | `FuzzCriticalPath` |
+
+The long pole is the least a run can take at those durations. `Workflow` can take longer, because [layers are barriers](#limits-to-design-around): a node waits for the whole layer before its own, including nodes it doesn't require.
+
 ## Options
 
 Options resolve in three levels, the later overriding the earlier field by field:
@@ -90,6 +130,6 @@ Once warp exists, this hash will be the plan's content hash plus the hash of its
 ## Limits to design around
 
 - **Outputs must stay small.** Every `Input` and output is stored in Temporal's workflow history, which has size limits. A node that produces something large should store it elsewhere (warp, once built) and return a reference.
-- **Layers are barriers.** A slow node holds back every node in later layers, even ones that don't depend on it.
+- **Layers are barriers.** A slow node holds back every node in later layers, even ones that don't depend on it. So a run can take longer than the plan's [long pole](#the-long-pole), which counts only the waits `Requires` asks for.
 - **One output type.** Nodes exchange strings. Use JSON or a content hash for structured data.
 - **Side effects aren't undone.** A failed plan doesn't roll back what earlier nodes did. Make activities idempotent, especially with `MaxAttempts > 1`.

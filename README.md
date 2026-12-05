@@ -5,7 +5,9 @@ Durable execution for heedle-ai on [Temporal](https://temporal.io).
 - **`plan`**: a `Plan` is a serializable DAG whose nodes name registered
   Temporal activities. `plan.Workflow` is the one workflow that runs any plan,
   layer by layer, threading each node's output to its dependents by node ID.
-  It imports the Temporal SDK and nothing else.
+  `Plan.CriticalPath` gives a plan's long pole: the chain of nodes that takes
+  longest, for the durations you give it. It imports the Temporal SDK and
+  nothing else.
 - **`shuttle.ArrowAsActivity`**: registers a composed `weft.Arrow` as a
   Temporal activity.
 

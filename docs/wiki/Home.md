@@ -15,7 +15,7 @@ p := plan.Plan{Nodes: []plan.Node{
 
 | Package | Contents | Imports |
 |---|---|---|
-| `github.com/heedle-ai/shuttle/plan` | `Plan`, `Node`, `Options`, `Validate`, `Layers`, `Workflow`, `Register`, `Submit`, and the built-in `Echo` activity | Temporal SDK only |
+| `github.com/heedle-ai/shuttle/plan` | `Plan`, `Node`, `Options`, `Validate`, `Layers`, `CriticalPath`, `Workflow`, `Register`, `Submit`, and the built-in `Echo` activity | Temporal SDK only |
 | `github.com/heedle-ai/shuttle` | `ArrowAsActivity`, which registers a [weft](https://github.com/heedle-ai/weft/wiki) arrow as an activity | Temporal SDK, weft |
 | `examples/echo` | Runnable quickstart | |
 
@@ -38,7 +38,7 @@ Categorically, a `Plan` is **syntax**: a term built from activity names, with `R
 ## Pages
 
 - [Getting Started](Getting-Started): install Go and Temporal, run the example
-- [Plans](Plans): the data model, the execution rules, options and limits
+- [Plans](Plans): the data model, the execution rules, the long pole, options and limits
 - [Writing Activities](Writing-Activities): add your own nodes, including weft arrows
 - [Invariants](Invariants): every guarantee, the test or check that guards it, and the mistake it came from
 - [Contributing](Contributing)
