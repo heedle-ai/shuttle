@@ -237,6 +237,36 @@ func TestInv_CriticalPathIsAFunctionOfTheGraph(t *testing.T) {
 	}
 }
 
+// TestInv_CriticalPathOfEqualLeavesFollowsTheFirst: of two chains equally
+// long that end at different leaves, the long pole is the one whose leaf's
+// ID sorts first, whatever order the nodes are listed in. (A tie inside a
+// chain is TestInv_CriticalPathIsAFunctionOfTheGraph's.)
+func TestInv_CriticalPathOfEqualLeavesFollowsTheFirst(t *testing.T) {
+	nodes := []plan.Node{
+		{ID: "a", Activity: plan.EchoName},
+		{ID: "x", Activity: plan.EchoName, Requires: []plan.NodeID{"a"}},
+		{ID: "y", Activity: plan.EchoName, Requires: []plan.NodeID{"a"}},
+		{ID: "z", Activity: plan.EchoName},
+		{ID: "short", Activity: plan.EchoName},
+	}
+	// a;x, a;y and z alone all take 5s, and each ends at a leaf of its own.
+	d := map[plan.NodeID]time.Duration{"a": 2 * time.Second, "x": 3 * time.Second, "y": 3 * time.Second, "z": 5 * time.Second, "short": time.Second}
+	want := []plan.NodeID{"a", "x"}
+	r := rand.New(rand.NewSource(2))
+	for i := 0; i < 50; i++ {
+		shuffled := append([]plan.Node{}, nodes...)
+		r.Shuffle(len(shuffled), func(a, b int) { shuffled[a], shuffled[b] = shuffled[b], shuffled[a] })
+		got, length, err := plan.Plan{Nodes: shuffled}.CriticalPath(d)
+		if err != nil || length != 5*time.Second || !reflect.DeepEqual(got, want) {
+			t.Fatalf("order %v gave %v in %s (%v), want %v in 5s", shuffled, got, length, err, want)
+		}
+	}
+	// With no durations every leaf ties at nothing: still the first.
+	if got, length, err := (plan.Plan{Nodes: nodes}).CriticalPath(nil); err != nil || length != 0 || !reflect.DeepEqual(got, []plan.NodeID{"short"}) {
+		t.Errorf("no durations: %v in %s (%v), want short alone", got, length, err)
+	}
+}
+
 // TestInv_CriticalPathRefusesWhatItCantAdd: a plan that isn't valid (no
 // nodes, a cycle, a node requiring one that isn't there), a negative
 // duration, and durations too long to add up are errors, never a wrong
