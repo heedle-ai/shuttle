@@ -6,8 +6,8 @@ Durable execution for heedle-ai on [Temporal](https://temporal.io).
   Temporal activities. `plan.Workflow` is the one workflow that runs any plan,
   layer by layer, threading each node's output to its dependents by node ID.
   `Plan.CriticalPath` gives a plan's long pole: the chain of nodes that takes
-  longest, for the durations you give it. It imports the Temporal SDK and
-  nothing else.
+  longest, for the durations you give it, and `Plan.RunTime` how long
+  `Workflow` takes at them. It imports the Temporal SDK and nothing else.
 - **`shuttle.ArrowAsActivity`**: registers a composed `weft.Arrow` as a
   Temporal activity.
 

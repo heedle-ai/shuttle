@@ -369,3 +369,55 @@ func (p Plan) CriticalPath(d map[NodeID]time.Duration) ([]NodeID, time.Duration,
 	}
 	return path, length, nil
 }
+
+// RunTime is how long Workflow takes to run the plan when each node
+// takes what d says, and the node each layer waits for.
+//
+// Workflow runs a plan layer by layer (Layers), and waits for a whole
+// layer before it starts the next. So a run takes each layer's slowest
+// node, one layer after another: total is the sum, over the layers, of
+// the longest duration in each, and waits is that node for each layer,
+// in the layers' order. Of nodes equally slow it is the one whose ID
+// sorts first, so the answer depends only on the graph and d.
+//
+// It is never shorter than the long pole (CriticalPath), which counts
+// only the waits Requires asks for, and never longer than all nodes
+// together. The rules for d are CriticalPath's: a node d doesn't name
+// takes no time, the plan must be valid, no duration may be negative,
+// and all of them together must fit in a time.Duration. It is a pure
+// function, and counts only the nodes' own time: Temporal's time between
+// one layer and the next is not in it.
+func (p Plan) RunTime(d map[NodeID]time.Duration) (waits []NodeID, total time.Duration, err error) {
+	if err := p.Validate(); err != nil {
+		return nil, 0, err
+	}
+	layers, err := p.Layers()
+	if err != nil {
+		return nil, 0, err
+	}
+	const longest = time.Duration(1<<63 - 1)
+	var all time.Duration
+	for _, n := range p.Nodes {
+		switch took := d[n.ID]; {
+		case took < 0:
+			return nil, 0, fmt.Errorf("plan: node %q has a negative duration %s", n.ID, took)
+		case took > longest-all:
+			// No run is longer than every node together, so once that
+			// fits, nothing below can overflow.
+			return nil, 0, fmt.Errorf("plan: the nodes' durations are too long to add up")
+		default:
+			all += took
+		}
+	}
+	for _, layer := range layers {
+		slowest := layer[0]
+		for _, id := range layer[1:] {
+			if d[id] > d[slowest] || (d[id] == d[slowest] && id < slowest) {
+				slowest = id
+			}
+		}
+		waits = append(waits, slowest)
+		total += d[slowest]
+	}
+	return waits, total, nil
+}
