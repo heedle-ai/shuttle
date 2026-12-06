@@ -84,7 +84,7 @@ fmt.Println(path, length, err)
 (`ExamplePlan_CriticalPath` runs this on every push.) It is a pure function: no Temporal, no clock, no I/O. It walks the layers `Layers` gives, once: a node ends its own duration after the last of the nodes it requires, all of which are in earlier layers, so each node is looked at once and each `Requires` edge once. Where the durations come from is the caller's business: measured times, medians of earlier runs (as [loom](https://github.com/heedle-ai/loom/wiki/How-It-Works#know-before-you-run) does), or each node's `Timeout`.
 
 - A node the durations don't name takes no time. A duration for a node the plan doesn't have is ignored.
-- Of two chains equally long, it follows the node whose ID sorts first, so the answer depends only on the graph and the durations, never on the order nodes or their `Requires` are listed in (`TestInv_CriticalPathIsAFunctionOfTheGraph`).
+- Of two chains equally long, it follows the node whose ID sorts first, so the answer depends only on the graph and the durations, never on the order nodes or their `Requires` are listed in (`TestInv_CriticalPathIsAFunctionOfTheGraph`); of chains that end at different leaves, the one whose leaf sorts first (`TestInv_CriticalPathOfEqualLeavesFollowsTheFirst`).
 - A plan that isn't valid, a negative duration, or durations too long to add up in a `time.Duration` are errors, never a wrong length (`TestInv_CriticalPathRefusesWhatItCantAdd`).
 
 Its laws, which sit beside [weft's](https://github.com/heedle-ai/weft/wiki/Laws) (`;` adds, `⊗` takes the longest):
