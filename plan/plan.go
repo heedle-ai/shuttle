@@ -281,3 +281,143 @@ func (p Plan) Leaves() []NodeID {
 	sort.Slice(out, func(a, b int) bool { return out[a] < out[b] })
 	return out
 }
+
+// === The long pole =========================================================
+
+// CriticalPath is the plan's long pole: given how long each node takes,
+// the chain of nodes, each requiring the one before it, that takes
+// longest from its first node's start to its last node's end, and how
+// long that is. No run of the plan at those durations can be shorter.
+//
+// A node d doesn't name takes no time, and what d says of a node the plan
+// doesn't have is ignored. The plan must be valid (Validate), no duration
+// may be negative, and all of them together must fit in a time.Duration.
+//
+// It is a pure function, computed layer by layer (Layers): a node ends
+// its own duration after the last of the nodes it requires, all of which
+// are in earlier layers. Of two chains equally long, it follows the node
+// whose ID sorts first, so the answer depends only on the graph and d,
+// never on the order nodes or their Requires are listed in.
+//
+// The path's length is the sum of its nodes' durations: for nodes one
+// after another (a pipe) the sum of them all, for nodes side by side (a
+// par) the longest of them, and always at least the longest node and at
+// most the sum of all. Workflow can take longer than this: it waits for a
+// whole layer before starting the next, so a node may wait for one it
+// doesn't require.
+func (p Plan) CriticalPath(d map[NodeID]time.Duration) ([]NodeID, time.Duration, error) {
+	if err := p.Validate(); err != nil {
+		return nil, 0, err
+	}
+	layers, err := p.Layers()
+	if err != nil {
+		return nil, 0, err
+	}
+	const longest = time.Duration(1<<63 - 1)
+	var total time.Duration
+	requires := make(map[NodeID][]NodeID, len(p.Nodes))
+	for _, n := range p.Nodes {
+		switch took := d[n.ID]; {
+		case took < 0:
+			return nil, 0, fmt.Errorf("plan: node %q has a negative duration %s", n.ID, took)
+		case took > longest-total:
+			// No chain is longer than every node together, so once that
+			// fits, nothing below can overflow.
+			return nil, 0, fmt.Errorf("plan: the nodes' durations are too long to add up")
+		default:
+			total += took
+		}
+		requires[n.ID] = n.Requires
+	}
+
+	// ends is when each node ends, counted from the plan's start, if
+	// every node starts the moment the nodes it requires have ended;
+	// after is the required node it waited for last.
+	ends := make(map[NodeID]time.Duration, len(p.Nodes))
+	after := make(map[NodeID]NodeID, len(p.Nodes))
+	for _, layer := range layers {
+		for _, id := range layer {
+			var start time.Duration
+			var last NodeID
+			waits := false
+			for _, req := range requires[id] {
+				if end := ends[req]; !waits || end > start || (end == start && req < last) {
+					start, last, waits = end, req, true
+				}
+			}
+			ends[id] = start + d[id]
+			if waits {
+				after[id] = last
+			}
+		}
+	}
+
+	// Durations aren't negative, so the plan ends at a leaf.
+	var end NodeID
+	var length time.Duration
+	for i, id := range p.Leaves() {
+		if i == 0 || ends[id] > length {
+			end, length = id, ends[id]
+		}
+	}
+	path := []NodeID{end}
+	for id, ok := after[end]; ok; id, ok = after[id] {
+		path = append(path, id)
+	}
+	for i, j := 0, len(path)-1; i < j; i, j = i+1, j-1 {
+		path[i], path[j] = path[j], path[i]
+	}
+	return path, length, nil
+}
+
+// RunTime is how long Workflow takes to run the plan when each node
+// takes what d says, and the node each layer waits for.
+//
+// Workflow runs a plan layer by layer (Layers), and waits for a whole
+// layer before it starts the next. So a run takes each layer's slowest
+// node, one layer after another: total is the sum, over the layers, of
+// the longest duration in each, and waits is that node for each layer,
+// in the layers' order. Of nodes equally slow it is the one whose ID
+// sorts first, so the answer depends only on the graph and d.
+//
+// It is never shorter than the long pole (CriticalPath), which counts
+// only the waits Requires asks for, and never longer than all nodes
+// together. The rules for d are CriticalPath's: a node d doesn't name
+// takes no time, the plan must be valid, no duration may be negative,
+// and all of them together must fit in a time.Duration. It is a pure
+// function, and counts only the nodes' own time: Temporal's time between
+// one layer and the next is not in it.
+func (p Plan) RunTime(d map[NodeID]time.Duration) (waits []NodeID, total time.Duration, err error) {
+	if err := p.Validate(); err != nil {
+		return nil, 0, err
+	}
+	layers, err := p.Layers()
+	if err != nil {
+		return nil, 0, err
+	}
+	const longest = time.Duration(1<<63 - 1)
+	var all time.Duration
+	for _, n := range p.Nodes {
+		switch took := d[n.ID]; {
+		case took < 0:
+			return nil, 0, fmt.Errorf("plan: node %q has a negative duration %s", n.ID, took)
+		case took > longest-all:
+			// No run is longer than every node together, so once that
+			// fits, nothing below can overflow.
+			return nil, 0, fmt.Errorf("plan: the nodes' durations are too long to add up")
+		default:
+			all += took
+		}
+	}
+	for _, layer := range layers {
+		slowest := layer[0]
+		for _, id := range layer[1:] {
+			if d[id] > d[slowest] || (d[id] == d[slowest] && id < slowest) {
+				slowest = id
+			}
+		}
+		waits = append(waits, slowest)
+		total += d[slowest]
+	}
+	return waits, total, nil
+}
